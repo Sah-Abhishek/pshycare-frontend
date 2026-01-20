@@ -2,6 +2,16 @@ import React, { useState, useEffect, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { patientService, recordingService } from '../services/api'
 import { exportClinicalSummaryToPDF } from '../utils/pdfExport'
+import {
+    Brain,
+    Search,
+    Mic,
+    FileText,
+    AlertTriangle,
+    UserSearch,
+    Circle,
+    PauseCircle
+} from 'lucide-react'
 
 const SessionRecording = () => {
     const location = useLocation()
@@ -24,6 +34,9 @@ const SessionRecording = () => {
 
     // Clinical summary states
     const [clinicalSummary, setClinicalSummary] = useState(null)
+    const [dsm5AnalysisData, setDsm5AnalysisData] = useState(null)
+    const [analysisType, setAnalysisType] = useState(null)
+    const [summaryId, setSummaryId] = useState(null)
     const [showSummaryModal, setShowSummaryModal] = useState(false)
     const [generatingSummary, setGeneratingSummary] = useState(false)
 
@@ -40,17 +53,27 @@ const SessionRecording = () => {
     useEffect(() => {
         const fetchData = async () => {
             try {
-                const [patientsRes, recordingsRes] = await Promise.all([
-                    patientService.getAll(),
-                    recordingService.getAll()
-                ]);
-                setPatients(patientsRes.data);
-                setRecordings(recordingsRes.data);
+                // Fetch patients first (public endpoint - no auth required)
+                const patientsRes = await patientService.getAll();
+                if (patientsRes.data) {
+                    setPatients(patientsRes.data);
+                }
             } catch (err) {
-                console.error("Error fetching recording data:", err);
-            } finally {
-                setLoading(false);
+                console.error("Error fetching patients:", err);
             }
+
+            try {
+                // Fetch recordings separately (protected endpoint - requires auth)
+                const recordingsRes = await recordingService.getAll();
+                if (recordingsRes.data) {
+                    setRecordings(recordingsRes.data);
+                }
+            } catch (err) {
+                // Recordings may fail if not authenticated - that's okay
+                console.error("Error fetching recordings:", err);
+            }
+
+            setLoading(false);
         };
         fetchData();
     }, []);
@@ -284,6 +307,19 @@ const SessionRecording = () => {
                     console.log('Step 6: Processing summary response:', summaryResponse.data);
                     if (summaryResponse.data && summaryResponse.data.success) {
                         setClinicalSummary(summaryResponse.data.summary);
+                        // Capture DSM-5 analysis if available
+                        if (summaryResponse.data.dsm5Analysis) {
+                            setDsm5AnalysisData(summaryResponse.data.dsm5Analysis);
+                            setAnalysisType(summaryResponse.data.analysisType);
+                            console.log('DSM-5 Analysis captured:', summaryResponse.data.analysisType);
+                        }
+                        // Capture persisted summary ID
+                        if (summaryResponse.data.summaryId) {
+                            setSummaryId(summaryResponse.data.summaryId);
+                            // Store in localStorage for refresh resilience
+                            localStorage.setItem('lastClinicalSummaryId', summaryResponse.data.summaryId);
+                            console.log('Clinical summary persisted with ID:', summaryResponse.data.summaryId);
+                        }
                         setShowSummaryModal(true);
                     } else {
                         throw new Error('Summary generation failed: ' + (summaryResponse.data?.message || 'Unknown error'));
@@ -407,7 +443,7 @@ const SessionRecording = () => {
                                             </div>
                                         ) : (
                                             <div className="p-8 text-center">
-                                                <div className="text-4xl mb-2 text-slate-300">🕵️</div>
+                                                <UserSearch className="w-12 h-12 mb-2 text-slate-300" />
                                                 <p className="text-slate-500 font-medium">No patients found</p>
                                                 <p className="text-xs text-slate-400 mt-1">Try a different name or ID</p>
                                             </div>
@@ -453,7 +489,7 @@ const SessionRecording = () => {
                                         {isRecording
                                             ? isPaused
                                                 ? 'Recording paused'
-                                                : '🔴 Recording in progress...'
+                                                : <span className="flex items-center gap-1"><Circle className="w-3 h-3 text-red-500 fill-red-500" /> Recording in progress...</span>
                                             : 'Ready to start clinical session'
                                         }
                                     </p>
@@ -514,7 +550,7 @@ const SessionRecording = () => {
                             <div className="bg-gradient-to-br from-indigo-50/50 to-purple-50/50 rounded-2xl border border-indigo-100 p-8">
                                 <div className="flex items-start space-x-4">
                                     <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center shadow-lg shadow-indigo-200">
-                                        <span className="text-white text-2xl">🧠</span>
+                                        <Brain className="w-6 h-6 text-white" />
                                     </div>
                                     <div className="flex-1">
                                         <h3 className="text-xl font-bold text-slate-800 mb-3 font-display">Live Clinical Intelligence</h3>
@@ -546,7 +582,7 @@ const SessionRecording = () => {
                                     </div>
                                     <div className="flex items-center space-x-4">
                                         <span className="text-xs font-medium text-slate-300">
-                                            {isTranscribing ? '🎤 Listening...' : '⏸️ Paused'}
+                                            {isTranscribing ? <span className="flex items-center gap-1"><Mic className="w-3 h-3" /> Listening...</span> : <span className="flex items-center gap-1"><PauseCircle className="w-3 h-3" /> Paused</span>}
                                         </span>
                                         <span className="px-3 py-1 bg-slate-900 text-white text-xs font-bold rounded-full">
                                             {transcript.length} segments
@@ -580,7 +616,7 @@ const SessionRecording = () => {
                                                                         </span>
                                                                         {hasSymptom && (
                                                                             <span className="px-2 py-0.5 bg-yellow-500 text-white text-[10px] font-bold rounded-full">
-                                                                                ⚠️ SYMPTOM DETECTED
+                                                                                <AlertTriangle className="w-3 h-3 inline mr-1" />SYMPTOM DETECTED
                                                                             </span>
                                                                         )}
                                                                     </div>
@@ -605,7 +641,7 @@ const SessionRecording = () => {
                                         <div className="space-y-4">
                                             <div className="bg-white rounded-xl border border-slate-200 p-5">
                                                 <h4 className="text-sm font-bold text-slate-700 mb-4 flex items-center space-x-2">
-                                                    <span>🔍</span>
+                                                    <Search className="w-4 h-4" />
                                                     <span>Detected Keywords</span>
                                                 </h4>
                                                 <div className="flex flex-wrap gap-2">
@@ -661,8 +697,30 @@ const SessionRecording = () => {
             {showSummaryModal && clinicalSummary && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-60 backdrop-blur-sm p-4 overflow-y-auto">
                     <div className="bg-white rounded-2xl w-full max-w-4xl my-8 shadow-2xl overflow-hidden">
-                        <div className="bg-indigo-600 px-8 py-6 flex items-center justify-between sticky top-0 z-10">
-                            <h2 className="text-2xl font-bold text-white">AI Clinical Summary</h2>
+                        <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-8 py-6 flex items-center justify-between sticky top-0 z-10">
+                            <div>
+                                <h2 className="text-2xl font-bold text-white flex items-center space-x-3">
+                                    <span>AI Clinical Summary</span>
+                                    {dsm5AnalysisData && (
+                                        <span className="px-3 py-1 bg-white/20 rounded-full text-sm font-semibold flex items-center space-x-1">
+                                            <Brain className="w-5 h-5" />
+                                            <span>DSM-5 Analysis Ready</span>
+                                        </span>
+                                    )}
+                                </h2>
+                                <div className="flex items-center space-x-3 mt-1">
+                                    <p className="text-indigo-100 text-sm">
+                                        {analysisType === 'ai-powered'
+                                            ? 'Powered by OpenAI GPT-4o'
+                                            : 'Keyword-based analysis (fallback)'}
+                                    </p>
+                                    {summaryId && (
+                                        <span className="px-2 py-0.5 bg-white/10 rounded text-xs text-indigo-200">
+                                            Saved #{summaryId}
+                                        </span>
+                                    )}
+                                </div>
+                            </div>
                             <button onClick={() => setShowSummaryModal(false)} className="text-white hover:text-indigo-100 transition-colors">
                                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
@@ -670,15 +728,44 @@ const SessionRecording = () => {
                             </button>
                         </div>
                         <div className="p-8 space-y-8">
+                            {/* DSM-5 Analysis Highlight */}
+                            {dsm5AnalysisData?.dsm5Assessment?.primaryDiagnosis && (
+                                <div className="p-6 bg-gradient-to-r from-purple-50 to-indigo-50 rounded-xl border border-purple-200">
+                                    <div className="flex items-center space-x-2 mb-3">
+                                        <Brain className="w-6 h-6" />
+                                        <h3 className="text-lg font-bold text-slate-800">Primary Diagnostic Consideration</h3>
+                                    </div>
+                                    <div className="flex items-start justify-between">
+                                        <div>
+                                            <p className="text-xl font-bold text-purple-700">{dsm5AnalysisData.dsm5Assessment.primaryDiagnosis.name}</p>
+                                            <p className="text-sm font-mono text-purple-500 mt-1">{dsm5AnalysisData.dsm5Assessment.primaryDiagnosis.code}</p>
+                                            <p className="text-sm text-slate-600 mt-2">
+                                                Confidence: <span className="font-semibold">{dsm5AnalysisData.dsm5Assessment.primaryDiagnosis.confidence}</span>
+                                            </p>
+                                        </div>
+                                        <span className={`px-3 py-1 rounded-full text-sm font-bold ${
+                                            dsm5AnalysisData.riskAssessment?.overallRisk === 'High' ? 'bg-red-100 text-red-700' :
+                                            dsm5AnalysisData.riskAssessment?.overallRisk === 'Moderate' ? 'bg-yellow-100 text-yellow-700' :
+                                            'bg-green-100 text-green-700'
+                                        }`}>
+                                            Risk: {dsm5AnalysisData.riskAssessment?.overallRisk || 'Low'}
+                                        </span>
+                                    </div>
+                                    <p className="text-sm text-purple-600 mt-4 p-3 bg-white/50 rounded-lg">
+                                        Click "Create Session Notes" to view the full DSM-5 analysis with detailed symptoms, risk assessment, and treatment recommendations.
+                                    </p>
+                                </div>
+                            )}
+
                             {/* Summary Content mapping from clinicalSummary would go here, simplified for restoration */}
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                                 <div className="p-6 bg-blue-50 rounded-xl border border-blue-100">
                                     <h4 className="text-xs font-bold text-blue-600 uppercase mb-2">Mood & Affect</h4>
-                                    <p className="text-slate-800 font-medium">{clinicalSummary.overview.mood} / {clinicalSummary.overview.affect}</p>
+                                    <p className="text-slate-800 font-medium">{clinicalSummary.overview?.mood || 'N/A'} / {clinicalSummary.overview?.affect || 'N/A'}</p>
                                 </div>
                                 <div className="p-6 bg-purple-50 rounded-xl border border-purple-100">
                                     <h4 className="text-xs font-bold text-purple-600 uppercase mb-2">Engagement</h4>
-                                    <p className="text-slate-800 font-medium">{clinicalSummary.overview.engagement}</p>
+                                    <p className="text-slate-800 font-medium">{clinicalSummary.overview?.engagement || 'N/A'}</p>
                                 </div>
                             </div>
 
@@ -690,13 +777,16 @@ const SessionRecording = () => {
                                             state: {
                                                 transcript: transcriptText,
                                                 summary: clinicalSummary,
-                                                patientId: selectedPatient
+                                                dsm5Analysis: dsm5AnalysisData,
+                                                analysisType: analysisType,
+                                                patientId: selectedPatient,
+                                                summaryId: summaryId
                                             }
                                         });
                                     }}
                                     className="px-6 py-3 bg-primary-600 hover:bg-primary-700 text-white font-bold rounded-xl shadow-lg shadow-primary-200 transition-all flex items-center space-x-2"
                                 >
-                                    <span>📝</span>
+                                    <FileText className="w-5 h-5" />
                                     <span>Create Session Notes</span>
                                 </button>
                                 <button

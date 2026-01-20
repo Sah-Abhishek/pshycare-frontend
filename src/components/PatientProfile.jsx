@@ -1,7 +1,19 @@
 import React, { useState, useEffect, useCallback } from 'react'
-import { patientService, clinicalService, noteService } from '../services/api'
+import { patientService, clinicalService, noteService, clinicalSummaryService } from '../services/api'
 import EditPatientModal from './modals/EditPatientModal'
 import SessionDetailsModal from './modals/SessionDetailsModal'
+import {
+    ClipboardList,
+    Pill,
+    Search,
+    BarChart3,
+    Brain,
+    BookOpen,
+    AlertTriangle,
+    TrendingUp,
+    Building2,
+    AlertCircle
+} from 'lucide-react'
 
 const PatientProfile = () => {
     const [activeTab, setActiveTab] = useState('medical-history')
@@ -18,6 +30,7 @@ const PatientProfile = () => {
     const [diagnoses, setDiagnoses] = useState([])
     const [treatmentPlans, setTreatmentPlans] = useState([])
     const [sessions, setSessions] = useState([])
+    const [clinicalSummaries, setClinicalSummaries] = useState([])
     const [isSessionDetailsOpen, setIsSessionDetailsOpen] = useState(false)
     const [selectedSession, setSelectedSession] = useState(null)
 
@@ -25,7 +38,10 @@ const PatientProfile = () => {
 
     const fetchPatientAndData = useCallback(async (targetId = null) => {
         try {
-            setLoading(true)
+            setLoading(true);
+            setError(null);
+
+            // Fetch patients first (public endpoint)
             const response = await patientService.getAll();
             if (response.data && response.data.length > 0) {
                 setPatients(response.data);
@@ -38,41 +54,58 @@ const PatientProfile = () => {
                 if (p) {
                     setPatient(p);
 
-                    // Fetch clinical data for this patient
-                    const [histRes, medRes, diagRes, treatRes, notesRes] = await Promise.all([
-                        clinicalService.getHistory(p.id),
-                        clinicalService.getMedications(p.id),
-                        clinicalService.getDiagnoses(p.id),
-                        clinicalService.getTreatmentPlans(p.id),
-                        noteService.getByPatientId(p.id)
-                    ]);
+                    // Fetch clinical data separately - don't let failures prevent patient display
+                    try {
+                        const [histRes, medRes, diagRes, treatRes, notesRes, summariesRes] = await Promise.all([
+                            clinicalService.getHistory(p.id),
+                            clinicalService.getMedications(p.id),
+                            clinicalService.getDiagnoses(p.id),
+                            clinicalService.getTreatmentPlans(p.id),
+                            noteService.getByPatientId(p.id),
+                            clinicalSummaryService.getByPatient(p.id).catch(() => ({ data: { summaries: [] } }))
+                        ]);
 
-                    // Map history to specific buckets
-                    const history = histRes.data;
-                    setMedicalConditions(history.filter(h => h.type === 'Condition').map(h => ({
-                        name: h.name,
-                        year: h.detail,
-                        description: h.notes || ''
-                    })));
-                    setAllergies(history.filter(h => h.type === 'Allergy').map(h => ({
-                        name: h.name,
-                        reaction: h.detail
-                    })));
-                    setFamilyHistory(history.filter(h => h.type === 'FamilyHistory').map(h => ({
-                        relation: h.detail,
-                        condition: h.name
-                    })));
+                        // Map history to specific buckets
+                        const history = histRes.data || [];
+                        setMedicalConditions(history.filter(h => h.type === 'Condition').map(h => ({
+                            name: h.name,
+                            year: h.detail,
+                            description: h.notes || ''
+                        })));
+                        setAllergies(history.filter(h => h.type === 'Allergy').map(h => ({
+                            name: h.name,
+                            reaction: h.detail
+                        })));
+                        setFamilyHistory(history.filter(h => h.type === 'FamilyHistory').map(h => ({
+                            relation: h.detail,
+                            condition: h.name
+                        })));
 
-                    setMedications(medRes.data);
-                    setDiagnoses(diagRes.data);
-                    setTreatmentPlans(treatRes.data);
+                        setMedications(medRes.data || []);
+                        setDiagnoses(diagRes.data || []);
+                        setTreatmentPlans(treatRes.data || []);
 
-                    // Set real notes as sessions
-                    setSessions(notesRes.data);
+                        // Set real notes as sessions
+                        setSessions(notesRes.data || []);
+                        // Set clinical summaries
+                        setClinicalSummaries(summariesRes.data?.summaries || []);
+                    } catch (clinicalErr) {
+                        // Clinical data fetch failed (likely auth issue), but patient is still valid
+                        console.error("Error fetching clinical data:", clinicalErr);
+                        // Reset clinical data to empty arrays
+                        setMedicalConditions([]);
+                        setAllergies([]);
+                        setFamilyHistory([]);
+                        setMedications([]);
+                        setDiagnoses([]);
+                        setTreatmentPlans([]);
+                        setSessions([]);
+                        setClinicalSummaries([]);
+                    }
                 }
             }
         } catch (err) {
-            console.error("Error fetching patient/data:", err);
+            console.error("Error fetching patients:", err);
             setError("Failed to load patient profile data");
         } finally {
             setLoading(false);
@@ -93,10 +126,10 @@ const PatientProfile = () => {
     };
 
     const tabs = [
-        { id: 'medical-history', label: 'Medical History', icon: '📋' },
-        { id: 'medications', label: 'Medications', icon: '💊' },
-        { id: 'diagnoses', label: 'Diagnoses', icon: '🔍' },
-        { id: 'treatment-plan', label: 'Treatment Plan', icon: '📊' }
+        { id: 'medical-history', label: 'Medical History', icon: ClipboardList },
+        { id: 'medications', label: 'Medications', icon: Pill },
+        { id: 'diagnoses', label: 'Diagnoses', icon: Search },
+        { id: 'treatment-plan', label: 'Treatment Plan', icon: BarChart3 }
     ]
 
     if (loading) return (
@@ -111,7 +144,9 @@ const PatientProfile = () => {
     if (error || !patient) return (
         <div className="flex-1 flex items-center justify-center bg-slate-50">
             <div className="text-center p-8 bg-white rounded-2xl shadow-sm border border-slate-200">
-                <div className="text-4xl mb-4">🏥</div>
+                <div className="flex justify-center mb-4">
+                    <Building2 className="w-12 h-12 text-slate-400" />
+                </div>
                 <h2 className="text-xl font-bold text-slate-800 mb-2">Patient Not Found</h2>
                 <p className="text-slate-500 mb-6">{error || "No patient records are currently available."}</p>
                 <button className="btn-primary" onClick={() => window.location.reload()}>Try Again</button>
@@ -219,12 +254,12 @@ const PatientProfile = () => {
                                         <button
                                             key={tab.id}
                                             onClick={() => setActiveTab(tab.id)}
-                                            className={`flex items - center space - x - 2 px - 4 py - 3 rounded - lg font - medium transition - colors ${activeTab === tab.id
+                                            className={`flex items-center space-x-2 px-4 py-3 rounded-lg font-medium transition-colors ${activeTab === tab.id
                                                 ? 'bg-primary-50 text-primary-700'
                                                 : 'text-slate-600 hover:bg-slate-50'
-                                                } `}
+                                                }`}
                                         >
-                                            <span>{tab.icon}</span>
+                                            <tab.icon className="w-4 h-4" />
                                             <span>{tab.label}</span>
                                         </button>
                                     ))}
@@ -258,7 +293,7 @@ const PatientProfile = () => {
                                                 {allergies.map((allergy, index) => (
                                                     <div key={index} className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
                                                         <div className="flex items-start space-x-2">
-                                                            <span className="text-yellow-600">⚠️</span>
+                                                            <AlertTriangle className="w-5 h-5 text-yellow-600 flex-shrink-0" />
                                                             <div>
                                                                 <h4 className="font-semibold text-slate-800">{allergy.name}</h4>
                                                                 <p className="text-sm text-slate-600 mt-1">{allergy.reaction}</p>
@@ -302,7 +337,7 @@ const PatientProfile = () => {
                                                     <div key={index} className="p-4 bg-white border border-slate-200 rounded-lg hover:shadow-md transition-shadow">
                                                         <div className="flex items-center justify-between">
                                                             <div className="flex items-center space-x-3">
-                                                                <span className="text-2xl">📓</span>
+                                                                <BookOpen className="w-6 h-6 text-primary-600" />
                                                                 <div>
                                                                     <h4 className="font-semibold text-slate-800">
                                                                         {session.content.length > 40
@@ -338,6 +373,60 @@ const PatientProfile = () => {
                                                 ))}
                                             </div>
                                         </div>
+
+                                        {/* AI Clinical Summaries */}
+                                        {clinicalSummaries.length > 0 && (
+                                            <div className="mt-6">
+                                                <div className="flex items-center justify-between mb-4">
+                                                    <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2">
+                                                        <Brain className="w-5 h-5 text-purple-600" />
+                                                        AI Clinical Summaries
+                                                    </h3>
+                                                    <span className="text-sm text-purple-600 font-medium">{clinicalSummaries.length} summaries</span>
+                                                </div>
+                                                <div className="space-y-3">
+                                                    {clinicalSummaries.slice(0, 3).map((summary, index) => (
+                                                        <div key={index} className="p-4 bg-purple-50 border border-purple-200 rounded-lg">
+                                                            <div className="flex items-center justify-between">
+                                                                <div className="flex items-center space-x-3">
+                                                                    <div className={`px-2 py-1 rounded text-xs font-bold ${
+                                                                        summary.risk_level === 'High' ? 'bg-red-100 text-red-700' :
+                                                                        summary.risk_level === 'Moderate' ? 'bg-yellow-100 text-yellow-700' :
+                                                                        'bg-green-100 text-green-700'
+                                                                    }`}>
+                                                                        {summary.risk_level || 'Low'} Risk
+                                                                    </div>
+                                                                    <div>
+                                                                        <h4 className="font-semibold text-slate-800 text-sm">
+                                                                            {summary.primary_diagnosis_name || 'Clinical Assessment'}
+                                                                        </h4>
+                                                                        <p className="text-xs text-slate-500">
+                                                                            {summary.primary_diagnosis_code && <span className="font-mono">{summary.primary_diagnosis_code} • </span>}
+                                                                            {summary.analysis_type === 'ai-powered' ? 'AI-Powered' : 'Keyword-Based'} Analysis
+                                                                        </p>
+                                                                    </div>
+                                                                </div>
+                                                                <div className="text-right">
+                                                                    <div className="text-xs text-slate-500">
+                                                                        {new Date(summary.created_at).toLocaleDateString('en-IN', {
+                                                                            day: 'numeric',
+                                                                            month: 'short',
+                                                                            year: 'numeric',
+                                                                            timeZone: 'Asia/Kolkata'
+                                                                        })}
+                                                                    </div>
+                                                                    <span className={`text-xs px-2 py-0.5 rounded-full ${
+                                                                        summary.status === 'Approved' ? 'bg-green-100 text-green-600' :
+                                                                        summary.status === 'Reviewed' ? 'bg-blue-100 text-blue-600' :
+                                                                        'bg-slate-100 text-slate-600'
+                                                                    }`}>{summary.status}</span>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                    ))}
+                                                </div>
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
@@ -368,29 +457,139 @@ const PatientProfile = () => {
                                 )}
 
                                 {activeTab === 'diagnoses' && (
-                                    <div className="space-y-4">
-                                        {diagnoses.length === 0 ? (
-                                            <div className="text-center py-12 text-slate-500">
-                                                No clinical diagnoses recorded yet.
-                                            </div>
-                                        ) : diagnoses.map(diag => (
-                                            <div key={diag.id} className="p-4 bg-white border border-slate-200 rounded-lg">
-                                                <div className="flex items-center justify-between mb-2">
-                                                    <div>
-                                                        <h4 className="font-bold text-slate-800">{diag.disorder_name}</h4>
-                                                        <span className="text-xs text-slate-500 font-mono">{diag.dsm_code}</span>
+                                    <div className="space-y-6">
+                                        {/* DSM-5 Header */}
+                                        <div className="bg-gradient-to-r from-purple-50 to-indigo-50 border border-purple-200 rounded-xl p-6">
+                                            <div className="flex items-center justify-between">
+                                                <div className="flex items-center space-x-3">
+                                                    <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center">
+                                                        <Brain className="w-6 h-6 text-purple-600" />
                                                     </div>
-                                                    <span className="px-2 py-0.5 bg-blue-100 text-blue-700 rounded text-xs font-bold">
-                                                        {diag.status}
+                                                    <div>
+                                                        <h3 className="text-lg font-bold text-slate-800">DSM-5 Diagnostic Profile</h3>
+                                                        <p className="text-sm text-purple-600">{diagnoses.length} diagnosis{diagnoses.length !== 1 ? 'es' : ''} recorded</p>
+                                                    </div>
+                                                </div>
+                                                {diagnoses.some(d => d.status === 'Pending Review') && (
+                                                    <span className="px-3 py-1.5 bg-yellow-100 text-yellow-700 rounded-full text-sm font-semibold flex items-center space-x-1">
+                                                        <span className="w-2 h-2 bg-yellow-500 rounded-full animate-pulse"></span>
+                                                        <span>Pending Review</span>
                                                     </span>
-                                                </div>
-                                                <div className="flex items-center justify-between mt-3 text-sm text-slate-500">
-                                                    <span>Diagnosed by {diag.doctor_name}</span>
-                                                    <span>{diag.diagnosed_date ? new Date(diag.diagnosed_date).toLocaleDateString() : 'N/A'}</span>
-                                                </div>
-                                                {diag.notes && <p className="mt-3 text-sm text-slate-600 border-t border-slate-100 pt-2">{diag.notes}</p>}
+                                                )}
                                             </div>
-                                        ))}
+                                        </div>
+
+                                        {diagnoses.length === 0 ? (
+                                            <div className="text-center py-12 bg-slate-50 rounded-xl border border-dashed border-slate-300">
+                                                <div className="w-16 h-16 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                                                    <svg className="w-8 h-8 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                                                    </svg>
+                                                </div>
+                                                <h4 className="text-lg font-semibold text-slate-700 mb-2">No Diagnoses Recorded</h4>
+                                                <p className="text-slate-500 text-sm mb-4">Complete a session recording to generate AI-powered DSM-5 analysis</p>
+                                                <button className="px-4 py-2 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 transition-colors">
+                                                    Start New Session
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="space-y-4">
+                                                {/* Current Diagnoses */}
+                                                {diagnoses.filter(d => d.status === 'Current' || d.status === 'Pending Review').length > 0 && (
+                                                    <div>
+                                                        <h4 className="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-3">Current Diagnoses</h4>
+                                                        <div className="space-y-3">
+                                                            {diagnoses.filter(d => d.status === 'Current' || d.status === 'Pending Review').map(diag => (
+                                                                <div key={diag.id} className={`p-5 rounded-xl border-2 ${
+                                                                    diag.status === 'Pending Review'
+                                                                        ? 'bg-yellow-50 border-yellow-300'
+                                                                        : 'bg-white border-purple-200 hover:border-purple-400'
+                                                                } transition-colors`}>
+                                                                    <div className="flex items-start justify-between mb-3">
+                                                                        <div className="flex items-start space-x-3">
+                                                                            <div className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg font-bold ${
+                                                                                diag.status === 'Pending Review' ? 'bg-yellow-200 text-yellow-700' : 'bg-purple-100 text-purple-600'
+                                                                            }`}>
+                                                                                {diag.dsm_code?.charAt(0) || 'F'}
+                                                                            </div>
+                                                                            <div>
+                                                                                <h4 className="font-bold text-slate-800 text-lg">{diag.disorder_name}</h4>
+                                                                                <div className="flex items-center space-x-2 mt-1">
+                                                                                    <span className="px-2 py-0.5 bg-purple-100 text-purple-700 rounded font-mono text-xs font-semibold">
+                                                                                        {diag.dsm_code}
+                                                                                    </span>
+                                                                                    <span className={`px-2 py-0.5 rounded text-xs font-bold ${
+                                                                                        diag.status === 'Pending Review'
+                                                                                            ? 'bg-yellow-200 text-yellow-800'
+                                                                                            : 'bg-green-100 text-green-700'
+                                                                                    }`}>
+                                                                                        {diag.status}
+                                                                                    </span>
+                                                                                </div>
+                                                                            </div>
+                                                                        </div>
+                                                                    </div>
+                                                                    <div className="grid grid-cols-2 gap-4 mb-3">
+                                                                        <div className="bg-slate-50 rounded-lg p-3">
+                                                                            <span className="text-xs font-medium text-slate-500">Diagnosed By</span>
+                                                                            <p className="text-sm font-semibold text-slate-700 mt-1">{diag.doctor_name || 'N/A'}</p>
+                                                                        </div>
+                                                                        <div className="bg-slate-50 rounded-lg p-3">
+                                                                            <span className="text-xs font-medium text-slate-500">Date</span>
+                                                                            <p className="text-sm font-semibold text-slate-700 mt-1">
+                                                                                {diag.diagnosed_date ? new Date(diag.diagnosed_date).toLocaleDateString('en-US', {
+                                                                                    year: 'numeric', month: 'short', day: 'numeric'
+                                                                                }) : 'N/A'}
+                                                                            </p>
+                                                                        </div>
+                                                                    </div>
+                                                                    {diag.notes && (
+                                                                        <div className="pt-3 border-t border-slate-200">
+                                                                            <span className="text-xs font-medium text-slate-500">Clinical Notes</span>
+                                                                            <p className="text-sm text-slate-600 mt-1 leading-relaxed">{diag.notes}</p>
+                                                                        </div>
+                                                                    )}
+                                                                    {diag.status === 'Pending Review' && (
+                                                                        <div className="mt-4 p-3 bg-yellow-100 rounded-lg">
+                                                                            <p className="text-sm text-yellow-800 flex items-center space-x-2">
+                                                                                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                                                                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                                                                                </svg>
+                                                                                <span>This AI-suggested diagnosis requires clinical review and confirmation.</span>
+                                                                            </p>
+                                                                        </div>
+                                                                    )}
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+
+                                                {/* Previous Diagnoses */}
+                                                {diagnoses.filter(d => d.status === 'Previous').length > 0 && (
+                                                    <div className="mt-6">
+                                                        <h4 className="text-sm font-semibold text-slate-500 uppercase tracking-wide mb-3">Previous Diagnoses</h4>
+                                                        <div className="space-y-2">
+                                                            {diagnoses.filter(d => d.status === 'Previous').map(diag => (
+                                                                <div key={diag.id} className="p-4 bg-slate-50 border border-slate-200 rounded-lg">
+                                                                    <div className="flex items-center justify-between">
+                                                                        <div className="flex items-center space-x-3">
+                                                                            <span className="px-2 py-0.5 bg-slate-200 text-slate-600 rounded font-mono text-xs font-semibold">
+                                                                                {diag.dsm_code}
+                                                                            </span>
+                                                                            <span className="font-medium text-slate-700">{diag.disorder_name}</span>
+                                                                        </div>
+                                                                        <span className="text-sm text-slate-500">
+                                                                            {diag.diagnosed_date ? new Date(diag.diagnosed_date).toLocaleDateString() : 'N/A'}
+                                                                        </span>
+                                                                    </div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
                                     </div>
                                 )}
 
@@ -424,7 +623,7 @@ const PatientProfile = () => {
                         {/* Treatment Progress Chart */}
                         <div className="bg-white rounded-xl border border-slate-200 p-6">
                             <h3 className="text-lg font-bold text-slate-800 mb-6 flex items-center space-x-2">
-                                <span>📈</span>
+                                <TrendingUp className="w-5 h-5 text-primary-600" />
                                 <span>Treatment Progress</span>
                             </h3>
 

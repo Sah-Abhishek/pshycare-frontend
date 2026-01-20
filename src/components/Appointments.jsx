@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-
+import { Calendar, CalendarDays, Hourglass, CheckCircle } from 'lucide-react'
 import ScheduleAppointmentModal from './modals/ScheduleAppointmentModal'
 
 const Appointments = () => {
@@ -9,10 +9,10 @@ const Appointments = () => {
 
     // Mock appointment stats
     const stats = [
-        { label: 'Today', value: 0, icon: '📅', color: 'bg-blue-50', textColor: 'text-blue-600' },
-        { label: 'This Week', value: 0, icon: '📆', color: 'bg-green-50', textColor: 'text-green-600' },
-        { label: 'Pending', value: 1, icon: '⏳', color: 'bg-yellow-50', textColor: 'text-yellow-600' },
-        { label: 'Confirmed', value: 5, icon: '✓', color: 'bg-emerald-50', textColor: 'text-emerald-600' },
+        { label: 'Today', value: 0, Icon: Calendar, color: 'bg-blue-50', textColor: 'text-blue-600', iconColor: 'text-blue-500' },
+        { label: 'This Week', value: 0, Icon: CalendarDays, color: 'bg-green-50', textColor: 'text-green-600', iconColor: 'text-green-500' },
+        { label: 'Pending', value: 1, Icon: Hourglass, color: 'bg-yellow-50', textColor: 'text-yellow-600', iconColor: 'text-yellow-500' },
+        { label: 'Confirmed', value: 5, Icon: CheckCircle, color: 'bg-emerald-50', textColor: 'text-emerald-600', iconColor: 'text-emerald-500' },
     ]
 
     // Generate week days for calendar
@@ -84,8 +84,8 @@ const Appointments = () => {
                                     <p className="text-sm text-slate-500 mb-1">{stat.label}</p>
                                     <h3 className="text-3xl font-bold text-slate-800">{stat.value}</h3>
                                 </div>
-                                <div className={`w-12 h-12 ${stat.color} rounded-xl flex items-center justify-center text-2xl`}>
-                                    {stat.icon}
+                                <div className={`w-12 h-12 ${stat.color} rounded-xl flex items-center justify-center`}>
+                                    <stat.Icon className={`w-6 h-6 ${stat.iconColor}`} />
                                 </div>
                             </div>
                         </div>

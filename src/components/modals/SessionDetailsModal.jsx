@@ -1,4 +1,5 @@
 import React from 'react';
+import { BookOpen, BarChart3, Brain } from 'lucide-react';
 
 const SessionDetailsModal = ({ isOpen, onClose, session }) => {
     if (!isOpen || !session) return null;
@@ -19,8 +20,8 @@ const SessionDetailsModal = ({ isOpen, onClose, session }) => {
                 {/* Header */}
                 <div className="px-8 py-6 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
                     <div className="flex items-center space-x-4">
-                        <div className="w-12 h-12 bg-primary-100 rounded-2xl flex items-center justify-center text-2xl">
-                            📓
+                        <div className="w-12 h-12 bg-primary-100 rounded-2xl flex items-center justify-center">
+                            <BookOpen className="w-6 h-6 text-primary-600" />
                         </div>
                         <div>
                             <h2 className="text-2xl font-bold text-slate-800">Session Details</h2>
@@ -72,7 +73,7 @@ const SessionDetailsModal = ({ isOpen, onClose, session }) => {
                             {/* Session Status Card */}
                             <div className="bg-blue-50 rounded-2xl p-6 border border-blue-100">
                                 <h4 className="text-blue-800 font-bold mb-4 flex items-center space-x-2">
-                                    <span>📊</span>
+                                    <BarChart3 className="w-4 h-4" />
                                     <span>Session Metadata</span>
                                 </h4>
                                 <div className="space-y-3">
@@ -101,7 +102,7 @@ const SessionDetailsModal = ({ isOpen, onClose, session }) => {
                             {aiSummary && (
                                 <div className="bg-purple-50 rounded-2xl p-6 border border-purple-100">
                                     <h4 className="text-purple-800 font-bold mb-4 flex items-center space-x-2">
-                                        <span>🧠</span>
+                                        <Brain className="w-4 h-4" />
                                         <span>AI Insights</span>
                                     </h4>
 

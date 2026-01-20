@@ -1,5 +1,5 @@
 import { jsPDF } from 'jspdf';
-import 'jspdf-autotable';
+import autoTable from 'jspdf-autotable';
 
 export const exportClinicalSummaryToPDF = (summary, patientName) => {
     try {
@@ -8,11 +8,6 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         console.log('Patient name:', patientName);
 
         const doc = new jsPDF();
-
-        // Verify autoTable is available
-        if (typeof doc.autoTable !== 'function') {
-            throw new Error('jspdf-autotable plugin is not loaded correctly. Please refresh the page.');
-        }
 
         const pageWidth = doc.internal.pageSize.getWidth();
         const pageHeight = doc.internal.pageSize.getHeight();
@@ -25,7 +20,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.setTextColor(255, 255, 255);
         doc.setFontSize(24);
         doc.setFont(undefined, 'bold');
-        doc.text('🧠 AI Clinical Summary', pageWidth / 2, 20, { align: 'center' });
+        doc.text('AI Clinical Summary', pageWidth / 2, 20, { align: 'center' });
 
         doc.setFontSize(12);
         doc.setFont(undefined, 'normal');
@@ -41,7 +36,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.text('Session Overview', 14, yPosition);
         yPosition += 10;
 
-        doc.autoTable({
+        let tableResult = autoTable(doc, {
             startY: yPosition,
             head: [['Metric', 'Value']],
             body: [
@@ -68,7 +63,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.text('Reported Symptoms', 14, yPosition);
         yPosition += 10;
 
-        doc.autoTable({
+        autoTable(doc, {
             startY: yPosition,
             head: [['Symptom', 'Severity']],
             body: summary.symptoms.reported.map(symptom => [symptom, summary.symptoms.severity]),
@@ -93,7 +88,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         const riskColor = summary.riskAssessment.color === 'red' ? [220, 38, 38] :
             summary.riskAssessment.color === 'yellow' ? [234, 179, 8] : [34, 197, 94];
 
-        doc.autoTable({
+        autoTable(doc, {
             startY: yPosition,
             head: [['Assessment']],
             body: [
@@ -119,7 +114,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.text('Possible DSM-5 Diagnoses', 14, yPosition);
         yPosition += 10;
 
-        doc.autoTable({
+        autoTable(doc, {
             startY: yPosition,
             head: [['Code', 'Diagnosis', 'Confidence']],
             body: summary.clinicalImpression.possibleDiagnoses.map(d => [
@@ -145,7 +140,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.text('Treatment Recommendations', 14, yPosition);
         yPosition += 10;
 
-        doc.autoTable({
+        autoTable(doc, {
             startY: yPosition,
             head: [['#', 'Recommendation']],
             body: summary.treatmentPlan.recommendations.map((rec, idx) => [
@@ -176,7 +171,7 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         doc.text('Next Steps', 14, yPosition);
         yPosition += 10;
 
-        doc.autoTable({
+        autoTable(doc, {
             startY: yPosition,
             body: summary.nextSteps.map(step => [step]),
             theme: 'plain',
@@ -199,11 +194,11 @@ export const exportClinicalSummaryToPDF = (summary, patientName) => {
         console.log('PDF export completed successfully!');
 
         // Show success message
-        alert('✅ PDF exported successfully! Check your Downloads folder.');
+        alert('PDF exported successfully! Check your Downloads folder.');
 
     } catch (error) {
         console.error('ERROR exporting PDF:', error);
         console.error('Error stack:', error.stack);
-        alert(`❌ Failed to export PDF: ${error.message}\n\nCheck the console for details.`);
+        alert(`Failed to export PDF: ${error.message}\n\nCheck the console for details.`);
     }
 };

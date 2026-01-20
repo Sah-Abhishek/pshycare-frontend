@@ -1,6 +1,30 @@
 import React, { useState, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
-import { noteService } from '../services/api'
+import { noteService, clinicalSummaryService } from '../services/api'
+import DSM5AnalysisPanel from './DSM5AnalysisPanel'
+import ScheduleAppointmentModal from './modals/ScheduleAppointmentModal'
+import { exportClinicalSummaryToPDF } from '../utils/pdfExport'
+import {
+    Brain,
+    Bot,
+    FileText,
+    BarChart3,
+    Clock,
+    Calendar,
+    Save,
+    Target,
+    Lightbulb,
+    Star,
+    RefreshCw,
+    TrendingUp,
+    AlertCircle,
+    CheckCircle,
+    Mic,
+    ClipboardList,
+    Sparkles,
+    File,
+    Lock
+} from 'lucide-react'
 
 const SessionNotes = () => {
     const location = useLocation()
@@ -9,9 +33,15 @@ const SessionNotes = () => {
     const [selectedTemplate, setSelectedTemplate] = useState(null)
     const [transcriptData, setTranscriptData] = useState(null)
     const [aiSummary, setAiSummary] = useState(null)
+    const [dsm5Analysis, setDsm5Analysis] = useState(null)
+    const [patientId, setPatientId] = useState(null)
+    const [summaryId, setSummaryId] = useState(null)
+    const [loadingSummary, setLoadingSummary] = useState(false)
     const [isFullScreen, setIsFullScreen] = useState(false)
     const [isSaving, setIsSaving] = useState(false)
     const [isTemplatesOpen, setIsTemplatesOpen] = useState(false)
+    const [isScheduleModalOpen, setIsScheduleModalOpen] = useState(false)
+    const [patientName, setPatientName] = useState('')
 
     const textareaRef = React.useRef(null)
 
@@ -43,14 +73,58 @@ const SessionNotes = () => {
         }, 0)
     }
 
+    // Fetch summary from database if we have summaryId but no data
+    const fetchSummaryFromDatabase = async (id) => {
+        setLoadingSummary(true);
+        try {
+            const response = await clinicalSummaryService.getById(id);
+            const summaryData = response.data;
+            if (summaryData) {
+                if (summaryData.transcript) setTranscriptData(summaryData.transcript);
+                if (summaryData.legacy_summary) setAiSummary(JSON.parse(summaryData.legacy_summary));
+                if (summaryData.dsm5_analysis) {
+                    setDsm5Analysis(JSON.parse(summaryData.dsm5_analysis));
+                    setActiveTab('dsm5-analysis');
+                }
+                if (summaryData.patient_id) setPatientId(summaryData.patient_id);
+                console.log('Loaded clinical summary from database:', id);
+            }
+        } catch (err) {
+            console.error('Error fetching clinical summary from database:', err);
+        } finally {
+            setLoadingSummary(false);
+        }
+    };
+
     useEffect(() => {
         if (location.state) {
             if (location.state.transcript) {
                 setTranscriptData(location.state.transcript);
-                setActiveTab('transcript');
             }
             if (location.state.summary) {
                 setAiSummary(location.state.summary);
+            }
+            if (location.state.dsm5Analysis) {
+                setDsm5Analysis(location.state.dsm5Analysis);
+                setActiveTab('dsm5-analysis'); // Auto-switch to DSM-5 tab if analysis is available
+            } else if (location.state.transcript) {
+                setActiveTab('transcript');
+            }
+            if (location.state.patientId) {
+                setPatientId(location.state.patientId);
+            }
+            if (location.state.patientName) {
+                setPatientName(location.state.patientName);
+            }
+            if (location.state.summaryId) {
+                setSummaryId(location.state.summaryId);
+            }
+        } else {
+            // No state passed - try to recover from localStorage (page refresh scenario)
+            const storedSummaryId = localStorage.getItem('lastClinicalSummaryId');
+            if (storedSummaryId) {
+                setSummaryId(parseInt(storedSummaryId));
+                fetchSummaryFromDatabase(parseInt(storedSummaryId));
             }
         }
     }, [location.state]);
@@ -89,8 +163,9 @@ const SessionNotes = () => {
         setIsSaving(true);
         try {
             const noteData = {
-                patient_id: location.state?.patientId || 1,
+                patient_id: patientId || location.state?.patientId || 1,
                 appointment_id: location.state?.appointmentId || null,
+                clinical_summary_id: summaryId || null,
                 content: noteContent,
                 status: 'Finalized',
                 ai_insights: aiSummary ? JSON.stringify(aiSummary) : null
@@ -106,21 +181,34 @@ const SessionNotes = () => {
         }
     }
 
+    const handleExportReport = () => {
+        if (!aiSummary) {
+            alert("No AI summary available to export. Please complete a session recording first.");
+            return;
+        }
+        exportClinicalSummaryToPDF(aiSummary, patientName || 'Patient');
+    }
+
+    const handleScheduleFollowup = () => {
+        setIsScheduleModalOpen(true);
+    }
+
     const tabs = [
-        { id: 'editor', label: 'Editor', icon: '✏️' },
-        { id: 'ai-insights', label: 'AI Insights', icon: '🤖' },
-        { id: 'transcript', label: 'Transcript', icon: '📝' },
-        { id: 'assessments', label: 'Assessments', icon: '📊' },
-        { id: 'history', label: 'History', icon: '🕐' },
-        { id: 'export', label: 'Export', icon: '📥' }
+        { id: 'dsm5-analysis', label: 'DSM-5 Analysis', icon: Brain, highlight: !!dsm5Analysis },
+        { id: 'editor', label: 'Editor', icon: FileText },
+        { id: 'ai-insights', label: 'AI Insights', icon: Bot },
+        { id: 'transcript', label: 'Transcript', icon: Mic },
+        { id: 'assessments', label: 'Assessments', icon: BarChart3 },
+        { id: 'history', label: 'History', icon: Clock },
+        { id: 'export', label: 'Export', icon: File }
     ]
 
     const templateOptions = [
-        { id: 'intake', name: 'Initial Assessment', icon: '⭐' },
-        { id: 'followup', name: 'Follow-up Session', icon: '🔄' },
-        { id: 'progress', name: 'Progress Review', icon: '📈' },
-        { id: 'crisis', name: 'Crisis Intervention', icon: '🚨' },
-        { id: 'termination', name: 'Termination Session', icon: '✓' }
+        { id: 'intake', name: 'Initial Assessment', icon: Star },
+        { id: 'followup', name: 'Follow-up Session', icon: RefreshCw },
+        { id: 'progress', name: 'Progress Review', icon: TrendingUp },
+        { id: 'crisis', name: 'Crisis Intervention', icon: AlertCircle },
+        { id: 'termination', name: 'Termination Session', icon: CheckCircle }
     ]
 
     const sessionInfo = {
@@ -130,15 +218,15 @@ const SessionNotes = () => {
             year: 'numeric',
             timeZone: 'Asia/Kolkata'
         }),
-        duration: location.state?.duration || '45 min',
-        type: 'Follow-up',
+        duration: location.state?.duration || '--',
+        type: location.state?.type || 'Follow-up',
         status: 'In Progress'
     }
 
     const quickActions = [
-        { label: 'Save Draft', icon: '💾', onClick: handleSaveNote },
-        { label: 'Export Report', icon: '📄' },
-        { label: 'Schedule Follow-up', icon: '📅' }
+        { label: 'Save Draft', icon: Save, onClick: handleSaveNote },
+        { label: 'Export Report', icon: File, onClick: handleExportReport },
+        { label: 'Schedule Follow-up', icon: Calendar, onClick: handleScheduleFollowup }
     ]
 
     return (
@@ -151,7 +239,10 @@ const SessionNotes = () => {
                             <h1 className="text-3xl font-bold text-slate-800 font-display">Session Notes</h1>
                             <p className="text-slate-500 mt-1">Create comprehensive clinical documentation with AI-assisted analysis</p>
                         </div>
-                        <button className="px-4 py-2 bg-white border-2 border-slate-300 text-slate-700 rounded-lg font-semibold hover:bg-slate-50 transition-colors flex items-center space-x-2">
+                        <button
+                            onClick={handleScheduleFollowup}
+                            className="px-4 py-2 bg-white border-2 border-slate-300 text-slate-700 rounded-lg font-semibold hover:bg-slate-50 transition-colors flex items-center space-x-2"
+                        >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
                             </svg>
@@ -175,13 +266,18 @@ const SessionNotes = () => {
                                             <button
                                                 key={tab.id}
                                                 onClick={() => setActiveTab(tab.id)}
-                                                className={`flex items-center space-x-2 px-4 py-2.5 rounded-lg font-medium transition-colors ${activeTab === tab.id
+                                                className={`flex items-center space-x-2 px-4 py-2.5 rounded-lg font-medium transition-colors relative ${activeTab === tab.id
                                                     ? 'bg-primary-600 text-white'
+                                                    : tab.highlight
+                                                    ? 'bg-purple-100 text-purple-700 border-2 border-purple-300 hover:bg-purple-200'
                                                     : 'text-slate-600 hover:bg-slate-50'
                                                     }`}
                                             >
-                                                <span>{tab.icon}</span>
+                                                <tab.icon className="w-4 h-4" />
                                                 <span>{tab.label}</span>
+                                                {tab.highlight && activeTab !== tab.id && (
+                                                    <span className="absolute -top-1 -right-1 w-3 h-3 bg-purple-500 rounded-full animate-pulse"></span>
+                                                )}
                                             </button>
                                         ))}
                                     </div>
@@ -191,6 +287,19 @@ const SessionNotes = () => {
 
                         {/* Editor Content Area */}
                         <div className={`bg-white rounded-xl border border-slate-200 flex-1 flex flex-col ${isFullScreen ? 'shadow-2xl' : ''}`}>
+                            {/* DSM-5 Analysis Tab */}
+                            {activeTab === 'dsm5-analysis' && (
+                                <div className="p-6 overflow-y-auto">
+                                    <DSM5AnalysisPanel
+                                        analysis={dsm5Analysis}
+                                        patientId={patientId}
+                                        onDiagnosisSaved={(diagnosis) => {
+                                            console.log('Diagnosis saved:', diagnosis);
+                                        }}
+                                    />
+                                </div>
+                            )}
+
                             {activeTab === 'editor' && (
                                 <div className="p-6 flex flex-col h-full">
                                     {/* Toolbar */}
@@ -209,7 +318,7 @@ const SessionNotes = () => {
                                                         onClick={() => setIsTemplatesOpen(!isTemplatesOpen)}
                                                         className="text-sm text-primary-600 hover:text-primary-700 font-medium flex items-center space-x-1 px-3 py-1 hover:bg-primary-50 rounded-lg transition-colors border border-primary-100"
                                                     >
-                                                        <span>📋</span>
+                                                        <ClipboardList className="w-4 h-4" />
                                                         <span>Templates</span>
                                                         <span className="text-[10px] ml-1">{isTemplatesOpen ? '▲' : '▼'}</span>
                                                     </button>
@@ -222,7 +331,7 @@ const SessionNotes = () => {
                                                                 }}
                                                                 className="w-full text-left p-3 hover:bg-slate-50 flex items-center space-x-3 text-sm text-slate-700 border-b border-slate-100 last:border-0"
                                                             >
-                                                                <span>{t.icon}</span>
+                                                                <t.icon className="w-4 h-4" />
                                                                 <span>{t.name}</span>
                                                             </button>
                                                         ))}
@@ -235,7 +344,7 @@ const SessionNotes = () => {
                                                 >
                                                     {isSaving ? (
                                                         <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                                    ) : '💾'}
+                                                    ) : <Save className="w-4 h-4" />}
                                                     <span>{isSaving ? 'Saving...' : 'Save'}</span>
                                                 </button>
                                             </div>
@@ -295,7 +404,7 @@ const SessionNotes = () => {
                                     <div className="p-4 bg-blue-50 border border-blue-200 rounded-lg">
                                         <div className="flex items-start space-x-3">
                                             <div className="w-8 h-8 bg-blue-500 rounded-lg flex items-center justify-center">
-                                                <span className="text-white">✨</span>
+                                                <Sparkles className="w-4 h-4 text-white" />
                                             </div>
                                             <div className="flex-1">
                                                 <h4 className="font-semibold text-slate-800 mb-1">AI Writing Assistant</h4>
@@ -328,7 +437,7 @@ const SessionNotes = () => {
                                         <div className="space-y-6">
                                             <div className="p-6 bg-gradient-to-br from-blue-50 to-purple-50 border border-blue-200 rounded-lg">
                                                 <h3 className="font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                    <span>🤖</span>
+                                                    <Bot className="w-4 h-4" />
                                                     <span>AI-Generated Clinical Summary</span>
                                                 </h3>
                                                 <div className="space-y-4">
@@ -355,18 +464,18 @@ const SessionNotes = () => {
 
                                             <div className="p-6 bg-yellow-50 border border-yellow-200 rounded-lg">
                                                 <h3 className="font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                    <span>💡</span>
+                                                    <Lightbulb className="w-4 h-4" />
                                                     <span>Suggested Follow-up Items</span>
                                                 </h3>
                                                 <ul className="space-y-3">
                                                     {aiSummary.nextSteps?.map((step, index) => (
                                                         <li key={index} className="flex items-start space-x-2 text-sm text-slate-700">
-                                                            <span className="text-green-500 mt-1">✓</span>
+                                                            <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
                                                             <span>{step}</span>
                                                         </li>
                                                     ))}
                                                     <li className="flex items-start space-x-2 text-sm text-slate-700">
-                                                        <span className="text-green-500 mt-1">✓</span>
+                                                        <CheckCircle className="w-4 h-4 text-green-500 mt-1" />
                                                         <span>Follow-up: {aiSummary.treatmentPlan?.followUp || 'As scheduled'}</span>
                                                     </li>
                                                 </ul>
@@ -374,7 +483,7 @@ const SessionNotes = () => {
 
                                             <div className="p-6 bg-green-50 border border-green-200 rounded-lg">
                                                 <h3 className="font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                    <span>🎯</span>
+                                                    <Target className="w-4 h-4" />
                                                     <span>Treatment Goals</span>
                                                 </h3>
                                                 <div className="space-y-4">
@@ -395,7 +504,7 @@ const SessionNotes = () => {
                                     ) : (
                                         <div className="text-center py-16">
                                             <div className="w-20 h-20 bg-slate-100 rounded-2xl flex items-center justify-center mx-auto mb-4">
-                                                <span className="text-4xl text-slate-400">🤖</span>
+                                                <Bot className="w-12 h-12 text-slate-400" />
                                             </div>
                                             <h3 className="text-lg font-semibold text-slate-700 mb-2">No AI Insights Available</h3>
                                             <p className="text-slate-500">Insights are generated automatically after a session recording is completed.</p>
@@ -411,14 +520,14 @@ const SessionNotes = () => {
                                         <div className="space-y-6">
                                             <div className="flex items-center justify-between mb-4">
                                                 <h3 className="font-bold text-slate-800 flex items-center space-x-2">
-                                                    <span>🎤</span>
+                                                    <Mic className="w-4 h-4" />
                                                     <span>Session Transcript</span>
                                                 </h3>
                                                 <button
                                                     onClick={() => setNoteContent(prev => prev + "\n\n--- Transcript ---\n" + transcriptData)}
                                                     className="px-4 py-2 bg-primary-50 text-primary-600 rounded-lg font-bold hover:bg-primary-100 transition-all flex items-center space-x-2"
                                                 >
-                                                    <span>📋</span>
+                                                    <ClipboardList className="w-4 h-4" />
                                                     <span>Copy to Notes</span>
                                                 </button>
                                             </div>
@@ -429,7 +538,7 @@ const SessionNotes = () => {
                                             </div>
                                             <div className="p-4 bg-yellow-50 border border-yellow-200 rounded-lg">
                                                 <p className="text-sm text-yellow-800">
-                                                    <strong>💡 Tip:</strong> You can select portions of this transcript to refine your clinical notes or use the "Copy to Notes" button to append the entire text.
+                                                    <Lightbulb className="w-4 h-4 inline mr-1" /> <strong>Tip:</strong> You can select portions of this transcript to refine your clinical notes or use the "Copy to Notes" button to append the entire text.
                                                 </p>
                                             </div>
                                         </div>
@@ -458,7 +567,7 @@ const SessionNotes = () => {
                                         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                             <div className="bg-gradient-to-br from-blue-50 to-blue-100 border border-blue-200 rounded-xl p-5">
                                                 <div className="flex items-center justify-between mb-3">
-                                                    <span className="text-2xl">📊</span>
+                                                    <BarChart3 className="w-6 h-6" />
                                                     <span className="text-xs font-semibold px-2 py-1 bg-blue-200 text-blue-700 rounded-full">Latest</span>
                                                 </div>
                                                 <h4 className="font-bold text-slate-800 mb-1">PHQ-9 Score</h4>
@@ -508,7 +617,7 @@ const SessionNotes = () => {
                                         {/* Available Assessments */}
                                         <div className="bg-white border border-slate-200 rounded-xl p-6">
                                             <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                <span>📋</span>
+                                                <ClipboardList className="w-4 h-4" />
                                                 <span>Available Assessments</span>
                                             </h3>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -544,7 +653,7 @@ const SessionNotes = () => {
                                         {/* Assessment History */}
                                         <div className="bg-white border border-slate-200 rounded-xl p-6">
                                             <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                <span>📈</span>
+                                                <TrendingUp className="w-4 h-4" />
                                                 <span>Score Trends</span>
                                             </h3>
                                             <div className="space-y-4">
@@ -710,14 +819,14 @@ const SessionNotes = () => {
                                         {/* Export Format Selection */}
                                         <div className="bg-white border border-slate-200 rounded-xl p-6">
                                             <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                <span>📄</span>
+                                                <File className="w-5 h-5" />
                                                 <span>Export Format</span>
                                             </h3>
                                             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                                 {[
-                                                    { format: 'PDF', icon: '📕', description: 'Professional clinical report format', recommended: true },
-                                                    { format: 'Word', icon: '📘', description: 'Editable document format (.docx)', recommended: false },
-                                                    { format: 'CSV', icon: '📗', description: 'Data export for analysis', recommended: false }
+                                                    { format: 'PDF', Icon: FileText, iconColor: 'text-red-500', description: 'Professional clinical report format', recommended: true },
+                                                    { format: 'Word', Icon: FileText, iconColor: 'text-blue-500', description: 'Editable document format (.docx)', recommended: false },
+                                                    { format: 'CSV', Icon: BarChart3, iconColor: 'text-green-500', description: 'Data export for analysis', recommended: false }
                                                 ].map((option, index) => (
                                                     <button key={index} className={`relative p-6 rounded-xl border-2 text-left transition-all hover:shadow-md ${option.recommended ? 'border-primary-500 bg-primary-50' : 'border-slate-200 hover:border-slate-300'}`}>
                                                         {option.recommended && (
@@ -725,7 +834,7 @@ const SessionNotes = () => {
                                                                 Recommended
                                                             </span>
                                                         )}
-                                                        <span className="text-3xl mb-3 block">{option.icon}</span>
+                                                        <option.Icon className={`w-8 h-8 mb-3 ${option.iconColor}`} />
                                                         <h4 className="font-bold text-slate-800 mb-1">{option.format}</h4>
                                                         <p className="text-sm text-slate-500">{option.description}</p>
                                                     </button>
@@ -736,7 +845,7 @@ const SessionNotes = () => {
                                         {/* Content Selection */}
                                         <div className="bg-white border border-slate-200 rounded-xl p-6">
                                             <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                <span>📋</span>
+                                                <ClipboardList className="w-4 h-4" />
                                                 <span>Include in Export</span>
                                             </h3>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -777,7 +886,7 @@ const SessionNotes = () => {
                                         {/* Privacy Options */}
                                         <div className="bg-yellow-50 border border-yellow-200 rounded-xl p-6">
                                             <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center space-x-2">
-                                                <span>🔒</span>
+                                                <Lock className="w-4 h-4" />
                                                 <span>Privacy & Compliance</span>
                                             </h3>
                                             <div className="space-y-3">
@@ -820,7 +929,7 @@ const SessionNotes = () => {
                         {/* Templates */}
                         <div className="bg-white rounded-xl border border-slate-200 p-6">
                             <div className="flex items-center justify-between mb-4">
-                                <h3 className="text-lg font-bold text-slate-800">📋 Templates</h3>
+                                <h3 className="text-lg font-bold text-slate-800 flex items-center gap-2"><ClipboardList className="w-5 h-5" /> Templates</h3>
                             </div>
                             <div className="space-y-2">
                                 {templateOptions.map(template => (
@@ -832,7 +941,7 @@ const SessionNotes = () => {
                                             : 'bg-slate-50 border-2 border-transparent hover:border-slate-200'
                                             }`}
                                     >
-                                        <span className="text-xl">{template.icon}</span>
+                                        <template.icon className="w-5 h-5" />
                                         <span className="text-sm font-medium text-slate-700">{template.name}</span>
                                     </button>
                                 ))}
@@ -874,7 +983,7 @@ const SessionNotes = () => {
                                         onClick={action.onClick}
                                         className="w-full text-left p-3 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors flex items-center space-x-3 border-2 border-transparent hover:border-slate-200"
                                     >
-                                        <span className="text-xl">{action.icon}</span>
+                                        <action.icon className="w-5 h-5" />
                                         <span className="text-sm font-medium text-slate-700">{action.label}</span>
                                     </button>
                                 ))}
@@ -883,6 +992,15 @@ const SessionNotes = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Schedule Appointment Modal */}
+            <ScheduleAppointmentModal
+                isOpen={isScheduleModalOpen}
+                onClose={() => setIsScheduleModalOpen(false)}
+                onAppointmentScheduled={() => {
+                    alert('Follow-up appointment scheduled successfully!');
+                }}
+            />
         </div>
     )
 }
